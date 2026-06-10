@@ -24,6 +24,13 @@ torchaudio
 # --------- loggers --------- #
 wandb
 
+# --------- speech enhancement metrics --------- #
+pesq            # intrusive perceptual quality (PESQ)
+pystoi          # intrusive intelligibility (STOI / ESTOI)
+onnxruntime     # DNSMOS non-intrusive MOS via torchmetrics
+librosa         # DNSMOS preprocessing
+requests        # torchmetrics fetches DNSMOS ONNX on first use
+
 # --------- others --------- #
 pyrootutils     # standardizing the project root setup
 pre-commit      # hooks for applying linters on commit

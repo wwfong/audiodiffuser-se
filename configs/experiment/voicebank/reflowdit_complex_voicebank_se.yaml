@@ -1,0 +1,53 @@
+# @package _global_
+
+# Speech enhancement on VoiceBank-DEMAND, ReFlow + DiT backbone, channel-concat conditioning.
+#
+# Run:
+#   bash scripts/voicebank_download.sh data/voicebank
+#   python src/train.py experiment=voicebank/reflowdit_complex_voicebank_se.yaml
+
+defaults:
+  - override /data: voicebank.yaml
+  - override /model: se_reflow_complex.yaml
+
+tags: ["voicebank", "se", "reflow", "dit", "complex"]
+seed: 12345
+
+# Spectrogram shape: 2.048 s @ 16 kHz, n_fft=510, hop=128
+#   freq bins  = n_fft/2 + 1 = 256
+#   frames     = audio_len / hop = 256
+spec_frequency: 256
+spec_frames: 256
+
+trainer:
+  min_epochs: 100
+  max_epochs: 200
+
+model:
+  optimizer:
+    lr: 1e-4
+  net:
+    _target_: src.models.backbones.dit.DiT
+    input_size:
+      - ${spec_frequency}
+      - ${spec_frames}
+    patch_size: [8, 8]
+    in_channels: 4          # 2 noisy + 2 clean (real, imag each)
+    hidden_size: 512
+    depth: 12
+    num_heads: 8
+    mlp_ratio: 4.0
+    cond_drop_prob: 0.0     # always condition on noisy for SE
+    num_classes: null
+    label_cond: False
+    text_cond: False
+  sampler:
+    cond_scale: 1.0         # no CFG on the noisy condition
+
+data:
+  batch_size: 8
+
+logger:
+  wandb:
+    tags: ${tags}
+    group: "diffaudio-voicebank-se"

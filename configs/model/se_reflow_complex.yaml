@@ -1,0 +1,43 @@
+_target_: src.models.se_complex_module.SEComplexModule
+
+# spectrogram preprocessing
+spec_abs_exponent: 0.5
+spec_factor: 0.3
+audio_sample_rate: 16000
+n_fft: 510
+hop_length: 128
+
+save_test_audio: False
+
+optimizer:
+  _target_: torch.optim.AdamW
+  _partial_: true
+  lr: 1e-4
+  betas: [0.9, 0.999]
+  weight_decay: 0.01
+
+scheduler: null
+
+# backbone is set by the experiment config
+net:
+  _target_: src.models.backbones.dit.DiT
+
+diffusion:
+  _target_: src.models.components.diffusion.ReFlow
+
+# logit-normal t for rectified flow
+noise_distribution:
+  _target_: src.models.components.distribution.LogitDistribution
+  ln_scale: True
+  stratified: False
+
+# RF time schedule
+noise_scheduler:
+  _target_: src.models.components.scheduler.RFEDMSchedule
+  num_steps: 50
+  start: 1.0
+
+sampler:
+  _target_: src.models.components.sampler_rf.ReflowEulerSampler
+  num_steps: 50
+  cond_scale: 1.0
