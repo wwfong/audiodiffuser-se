@@ -172,3 +172,31 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# -----------------------------------------------------------------------------
+# Project-specific (audio / ML)
+# -----------------------------------------------------------------------------
+
+# Datasets — VoiceBank-DEMAND, SC09, etc. Never commit audio.
+# Anchored to repo root so configs/data/ and src/data/ are not matched.
+/data/
+
+# Lightning / Hydra run outputs
+logs/
+outputs/
+multirun/
+.hydra/
+
+# Experiment tracking
+wandb/
+
+# Model artifacts
+*.ckpt
+*.pt
+*.pth
+*.pkl
+*.onnx
+
+# macOS
+.DS_Store
+

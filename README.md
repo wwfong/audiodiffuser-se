@@ -1,70 +1,75 @@
-# AudioDiffuser
-Companion open source code for the paper "A Review on Score-based Generative Models for Audio Applications." A modular diffusion codebase designed for audio using denoising score matching formulation discussed in EDM. This repository uses hydra-lightning config management and is suitable for developping new models efficiently.
+# AudioDiffuser-SE
 
-<a href="https://pytorch.org/get-started/locally/"><img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-ee4c2c?logo=pytorch&logoColor=white"></a>
-<a href="https://pytorchlightning.ai/"><img alt="Lightning" src="https://img.shields.io/badge/-Lightning-792ee5?logo=pytorchlightning&logoColor=white"></a>
-<a href="https://hydra.cc/"><img alt="Config: Hydra" src="https://img.shields.io/badge/Config-Hydra-89b8cd"></a>
-<a href="https://github.com/ashleve/lightning-hydra-template"><img alt="Template" src="https://img.shields.io/badge/-Lightning--Hydra--Template-017F2F?style=flat&logo=github&labelColor=gray"></a><br>
+Speech enhancement on VoiceBank-DEMAND using a Diffusion Transformer (DiT) backbone trained with rectified flow on complex spectrograms. Built on top of [gzhu06/AudioDiffuser](https://github.com/gzhu06/AudioDiffuser), which provides the diffusion components, samplers, and Hydra+Lightning scaffolding for unconditional speech generation.
 
-</div>
+## What this adds
 
-## Setup
+The upstream repository ships an unconditional generation pipeline for SC09 spoken digits. This fork extends it into a complete speech enhancement system:
 
-### Install dependencies
+- **VoiceBank-DEMAND datamodule** — loads paired noisy/clean clips, resamples 48 kHz to 16 kHz on the fly, deterministic train/val split.
+- **Channel-concatenation conditioning** — the noisy complex spectrogram is stacked on the input channel dimension so a 4-channel DiT predicts the clean spectrogram conditioned on the noisy one. Follows the SGMSE / StoRM design.
+- **Speech enhancement LightningModule** — wires the existing ReFlow objective, DiT backbone, and STFT pipeline together with a small conditioning wrapper around the backbone.
+- **Standard evaluation metrics** — PESQ (wide-band), ESTOI, SI-SDR, and DNSMOS (SIG / BAK / OVRL / p808) computed in `test_step` via torchmetrics.
+- **Experiment + data + model Hydra configs** — drop-in `experiment=voicebank/reflowdit_complex_voicebank_se.yaml`.
+- **VoiceBank download script** — one-shot fetch + extract to a configurable directory.
 
-```bash
-# clone project
-git clone https://github.com/AgentCooper2002/AudioDiffuser
-cd AudioDiffuser
-
-# [OPTIONAL] create conda environment
-conda create -n diffaudio python=3.8
-conda activate diffaudio
-
-# install pytorch (>=2.0.1), e.g. with cuda=11.7, we have:
-conda install pytorch torchvision torchaudio pytorch-cuda=11.7 -c pytorch -c nvidia
-
-# install requirements
-pip install -r requirements.txt
-```
-
-## How to run
-
-### Run experiment and evaluation
-Train model with chosen experiment configuration from [configs/experiment/](configs/experiment/)
-
-```bash ddp mixed precision
-CUDA_VISIBLE_DEVICES=0,3 python src/train.py trainer=ddp.yaml trainer.devices=2 experiment=example.yaml +trainer.precision=16-mixed +trainer.accumulate_grad_batches=4
-```
-
-For RTX 4090, add `NCCL_P2P_DISABLE=1` ([verified, ref here](https://discuss.pytorch.org/t/ddp-training-on-rtx-4090-ada-cu118/168366)) otherwise, DDP will stuck.
-
-Or train model with  single GPU resume from a checkpoint:
+## Quick start
 
 ```bash
-CUDA_VISIBLE_DEVICES=3 python src/train.py experiment=example1.yaml +trainer.precision=16-mixed ckpt_path="/path/to/ckpt/name.ckpt"
+# 1. install dependencies
+uv venv --python 3.10 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+source .venv/bin/activate
+
+# 2. download VoiceBank-DEMAND (~12 GB, ~30 min)
+bash scripts/voicebank_download.sh data/voicebank
+
+# 3. train
+python src/train.py \
+  experiment=voicebank/reflowdit_complex_voicebank_se.yaml \
+  paths.root_dir=$(pwd) \
+  paths.data_dir=$(pwd)/data
+
+# 4. evaluate a checkpoint (logs PESQ / ESTOI / SI-SDR / DNSMOS)
+python src/eval.py \
+  experiment=voicebank/reflowdit_complex_voicebank_se.yaml \
+  paths.root_dir=$(pwd) \
+  paths.data_dir=$(pwd)/data \
+  ckpt_path=/path/to/checkpoint.ckpt
 ```
 
-Or evaluation:
+The upstream `paths/default.yaml` is hard-coded to a non-portable directory; the `paths.root_dir` and `paths.data_dir` overrides above work around that until a proper fix lands.
 
-```bash
-CUDA_VISIBLE_DEVICES=3 python src/eval.py ckpt_path='dummy.ckpt' +trainer.precision=16 experiment=example2.yaml
+## Pipeline
+
+```
+noisy.wav (48 kHz)
+        └── resample → 16 kHz, 2.048 s crop/pad
+            └── STFT (n_fft=510, hop=128, center=True)
+                ├── noisy_spec  ──┐
+                └── clean_spec ─┐ │  channel concat (in_channels=4)
+                                ▼ ▼
+                              DiT (12 layers, hidden=512, patches=8×8)
+                                │  (slice output to 2 channels)
+                                ▼
+                              v_pred  ──► ReFlow loss
 ```
 
-Particularly, grid search for tuning hyperparameters during sampling:
+At inference, the sampler starts from pure noise on the 2 "clean" channels with the noisy spectrogram frozen on the conditioning channels at every step.
 
-```bash
-CUDA_VISIBLE_DEVICES=2 python src/eval.py --multirun ckpt_path='ckpt.pt' +trainer.precision=16-mixed experiment=experiment.yaml model.sampler.param1=3,6,9 model.sampler.param2=1.0,1.1
-```
+## Files added on top of upstream
 
-## Code References
-- [k-Diffusion by Katherine Crowson](https://github.com/crowsonkb/k-diffusion)
-- [EDM by Nvdia](https://github.com/NVlabs/edm)
-- [Audio Diffusion by Flavio](https://github.com/archinetai/audio-diffusion-pytorch)
-- [EfficientUNet by lucidrians](https://github.com/lucidrains/imagen-pytorch)
-- [UNet in ADM by openai](https://github.com/openai/guided-diffusion)
-- [Unconditional diffwave by philsyn](https://github.com/philsyn/DiffWave-unconditional)
+| Path | Purpose |
+|---|---|
+| `src/data/voicebank_datamodule.py` | VoiceBank-DEMAND paired loader |
+| `src/models/se_complex_module.py` | Enhancement LightningModule + metric block |
+| `configs/data/voicebank.yaml` | Datamodule config |
+| `configs/model/se_reflow_complex.yaml` | Enhancement model defaults |
+| `configs/experiment/voicebank/reflowdit_complex_voicebank_se.yaml` | Top-level experiment |
+| `scripts/voicebank_download.sh` | VoiceBank fetch + extract |
 
+See [`ATTRIBUTION.md`](ATTRIBUTION.md) for the upstream commit this is based on and [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md) for the original project's documentation.
 
-## Resources
-This repo is generated with [lightning-hydra-template](https://github.com/ashleve/lightning-hydra-template).
+## License
+
+MIT — inherited from upstream. See [`LICENSE`](LICENSE).
